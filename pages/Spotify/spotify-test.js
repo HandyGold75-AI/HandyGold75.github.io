@@ -1430,14 +1430,17 @@ function sandbox(opts) {
       qbox.byClass("np-q-row")[30].text().indexOf("Q30") >= 0 &&
       qbox.byClass("np-queue-more").length === 0 &&
       f.calls.filter((c) => c.url === QUE).length === 1);
-    // a fresh read (a poll) starts on page 1 again with the button offered
+    // a poll's re-read KEEPS the expanded window (task 122 follow-up): the
+    // queue is re-fetched but the view is not reset to page 1 - only a
+    // browser refresh (a fresh module load, i.e. queueShown re-initialised)
+    // starts back on page 1
     f.queue.push({ status: 200, body: queueResp(many), match: QUE });
     s.api.fetchQueue();
     await ticks();
     s.api.renderQueue();
-    check("more: a fresh read re-renders page 1 (10 rows) with the '+10 more' button",
-      qbox.byClass("np-q-row").length === 11 && qbox.byClass("np-queue-more").length === 1 &&
-      qbox.byClass("np-queue-more")[0].textContent === "+10 more");
+    check("more: a poll re-fetch keeps the expanded window (30 rows, no reset to page 1)",
+      qbox.byClass("np-q-row").length === 31 && qbox.byClass("np-q-row")[30].text().indexOf("Q30") >= 0 &&
+      qbox.byClass("np-queue-more").length === 0);
   }
 
   // ---- 29: queue 401 retry (task 115) - same refresh-once path as the poll ----

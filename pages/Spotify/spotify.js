@@ -509,11 +509,16 @@
   var queueTimer = null;        // in-flight fetchQueue promise (null = idle)
   var recCache = null;          // last recently-played track array (or null)
   var recTimer = null;          // in-flight fetchRecent promise (null = idle)
-  var queueShown = 0;           // upcoming rows currently displayed (task 122
+  var queueShown = QUEUE_STEP;  // upcoming rows currently displayed (task 122
                                  // follow-up): the display is the queue's first
-                                 // queueShown rows; a fresh read sets it to the
-                                 // first page (1..10), each "+N more" click
-                                 // grows it by one page (11..20, 21..30, ...)
+                                 // queueShown rows. Initialised to the first
+                                 // page (rows 1..10) - that is the state after a
+                                 // browser refresh. Each "+N more" click grows
+                                 // it by a page (11..20, 21..30, ...); a poll's
+                                 // re-read KEEPS it as-is (renderQueue shows
+                                 // min(queueShown, rows), so a shrunken queue
+                                 // just shows fewer rows). Only a page load
+                                 // resets it to the first page.
 
   // wire the queue section into the widget (called from render() when connected).
   // The queue is NOT fetched here: the first SUCCESSFUL player poll triggers
@@ -546,26 +551,29 @@
   function fetchQueue() {
     // A FRESH read (every player poll): the whole up-next queue in ONE plain
     // GET /me/player/queue (task 122 follow-up - the endpoint's spec takes
-    // no query parameters), then the display window resets to the first page
-    // (rows 1..10). The queue is re-read from the top each poll - it is the
-    // authoritative "what's up next" list - so an expanded view resets to
-    // page 1; the "+N more" button re-extends it.
+    // no query parameters). The display window is NOT reset here: an
+    // expanded view (rows 1..20, 1..30, ...) stays open across polls - the
+    // queue is re-read from the top, the window is kept, and it is only
+    // (the window is the user's page count - a shrunken queue simply shows
+    // fewer rows, the window itself is untouched). It starts at the first
+    // page, so the first read after a page load shows just rows 1..10 - a
+    // browser refresh resets the view, a data refetch never does.
     return queueFetch().then(function () {
-      queueShown = Math.min(QUEUE_STEP, items_length());
       return queueShown;
     });
   }
 
   // One /queue read: the QueueObject { currently_playing, queue } - the
   // queue is a plain array with no paging/total fields, so the fetch simply
-  // replaces the cache; the display window (queueShown) is owned by its
-  // caller (fetchQueue sets the first page, the "+N more" click extends it).
+  // replaces the cache; the display window (queueShown) is kept as-is - the
+  // "+N more" click extends it, a poll's re-read never resets it (a shrunken
+  // queue just shows fewer rows; renderQueue shows min(window, rows)).
   // 204/404 (no active device) is a normal empty queue, not an error.
   function queueFetch() {
     return authedFetch(QUEUE_URL, {}, true).then(function (res) {
       if (res.status === 204 || res.status === 404) {
-        queueCache = [];
-        queueShown = 0;
+        queueCache = []; // no active device: an empty queue, the window is
+        // clamped on the next successful read
         return null;
       }
       return res.json().catch(function () { return null; }).then(function (data) {
@@ -575,9 +583,11 @@
           throw e;
         }
         queueCache = data.queue && data.queue.length ? data.queue : [];
-        // the window may never exceed the queue (a track finished / the
-        // queue shrank since the previous read)
-        if (queueShown > queueCache.length) queueShown = queueCache.length;
+        // the display window (queueShown) is the user's chosen page count and
+        // is NOT clamped here: the queue may shrink (a track finished) and
+        // grow back, and renderQueue shows min(queueShown, rows) either way -
+        // a smaller queue shows fewer rows now and the full window again once
+        // the queue grows back.
         return queueCache;
       });
     });
